@@ -42,6 +42,28 @@
       border-radius: 0.5rem;
       background: #ffffff;
     }
+
+    /* Warstwa klikalnych linków nad stroną PDF */
+    .pdf-page-wrap {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+    }
+    .pdf-link-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .pdf-link-layer a {
+      position: absolute;
+      pointer-events: auto;
+      border-radius: 3px;
+      transition: background-color 0.15s ease;
+    }
+    .pdf-link-layer a:hover {
+      background-color: rgba(56, 189, 248, 0.22);
+      outline: 1px solid rgba(56, 189, 248, 0.7);
+    }
   </style>
 </head>
 <body class="antialiased">
@@ -209,7 +231,7 @@
     // Stan aplikacji
     let currentUser = null;
     let isAdmin = false;
-    let currentDate = new Date(); // domyślnie bieżący miesiąc
+    let currentDate = new Date();
 
     // Elementy DOM
     const loginScreen = document.getElementById('login-screen');
@@ -241,7 +263,6 @@
     const pdfViewerContainer = document.getElementById('pdf-viewer-container');
     const closePdfModal = document.getElementById('close-pdf-modal');
 
-    // Pomocnicze: format YYYY-MM oraz polska nazwa miesiąca
     function getMonthKey(date) {
       const y = date.getFullYear();
       const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -264,7 +285,6 @@
       statusBar.classList.remove('hidden');
     }
 
-    // Sprawdzenie sesji przy starcie
     async function init() {
       const { data: { session } } = await supabaseClient.auth.getSession();
       if (session?.user) {
@@ -294,7 +314,6 @@
       loadAnnouncements();
     }
 
-    // Obsługa logowania
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       loginError.classList.add('hidden');
@@ -318,7 +337,6 @@
       onLoginSuccess(data.user);
     });
 
-    // Wylogowanie
     logoutBtn.addEventListener('click', async () => {
       await supabaseClient.auth.signOut();
       currentUser = null;
@@ -328,7 +346,6 @@
       tilesGrid.innerHTML = '';
     });
 
-    // Przełączanie miesięcy
     document.getElementById('prev-month').addEventListener('click', () => {
       currentDate.setMonth(currentDate.getMonth() - 1);
       updateMonthUI();
@@ -341,7 +358,6 @@
       loadAnnouncements();
     });
 
-    // Ładowanie ogłoszeń dla wybranego miesiąca
     async function loadAnnouncements() {
       const monthKey = getMonthKey(currentDate);
       tilesGrid.innerHTML = '';
@@ -373,7 +389,6 @@
       }
     }
 
-    // Tworzenie kafelka 3D
     function createTileCard(item) {
       const card = document.createElement('div');
       card.className = 'tile-3d rounded-2xl p-4 flex flex-col cursor-pointer relative group';
@@ -405,7 +420,6 @@
         </div>
       `;
 
-      // Efekt przechylania 3D na ruch myszką
       card.addEventListener('mousemove', (e) => {
         const rect = card.getBoundingClientRect();
         const x = e.clientX - rect.left;
@@ -420,13 +434,11 @@
         card.style.transform = 'rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)';
       });
 
-      // Kliknięcie otwiera pełny PDF
       card.addEventListener('click', (e) => {
         if (e.target.closest('.delete-btn')) return;
         openFullPdf(item);
       });
 
-      // Usuwanie (admin)
       const delBtn = card.querySelector('.delete-btn');
       if (delBtn) {
         delBtn.addEventListener('click', async (e) => {
@@ -447,12 +459,12 @@
       return card;
     }
 
-    // Generowanie miniatury pierwszej strony PDF przez PDF.js
+    // Wyraźniejsza miniatura pierwszej strony PDF (z uwzględnieniem DPI ekranu)
     async function renderPdfThumbnail(filePath, container) {
       try {
         const { data: signed, error } = await supabaseClient.storage
           .from(BUCKET_NAME)
-          .createSignedUrl(filePath, 60 * 10); // ważny 10 min
+          .createSignedUrl(filePath, 60 * 10);
 
         if (error || !signed?.signedUrl) {
           container.innerHTML = '<span class="text-xs text-rose-400">Brak dostępu do PDF</span>';
@@ -461,14 +473,17 @@
 
         const pdf = await pdfjsLib.getDocument(signed.signedUrl).promise;
         const page = await pdf.getPage(1);
-        const viewport = page.getViewport({ scale: 0.7 });
+        const viewport = page.getViewport({ scale: 1.0 });
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
         const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
+        const ctx = canvas.getContext('2d', { alpha: false });
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
         canvas.className = 'pdf-thumb-canvas';
 
-        await page.render({ canvasContext: ctx, viewport }).promise;
+        const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null;
+        await page.render({ canvasContext: ctx, viewport, transform }).promise;
         container.innerHTML = '';
         container.appendChild(canvas);
       } catch (err) {
@@ -476,7 +491,7 @@
       }
     }
 
-    // Otwieranie pełnego dokumentu PDF w modalu
+    // Pełny podgląd PDF w wysokiej ostrości + aktywne linki zewnętrzne
     async function openFullPdf(item) {
       pdfModalTitle.textContent = item.tytul;
       pdfViewerContainer.innerHTML = '<p class="text-slate-300 text-sm mt-10">Ładowanie pełnego dokumentu PDF...</p>';
@@ -497,16 +512,55 @@
         const pdf = await pdfjsLib.getDocument(signed.signedUrl).promise;
         pdfViewerContainer.innerHTML = '';
 
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const baseScale = window.innerWidth < 640 ? 1.5 : 2.0;
+
         for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
           const page = await pdf.getPage(pageNum);
-          const scale = window.innerWidth < 640 ? 1.1 : 1.5;
-          const viewport = page.getViewport({ scale });
+          const viewport = page.getViewport({ scale: baseScale });
+
+          const wrap = document.createElement('div');
+          wrap.className = 'pdf-page-wrap rounded-lg shadow-2xl overflow-hidden bg-white';
+          wrap.style.width = `${viewport.width}px`;
+          wrap.style.maxWidth = '100%';
+
           const canvas = document.createElement('canvas');
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
-          canvas.className = 'max-w-full h-auto rounded-lg shadow-2xl bg-white';
-          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-          pdfViewerContainer.appendChild(canvas);
+          canvas.width = Math.floor(viewport.width * dpr);
+          canvas.height = Math.floor(viewport.height * dpr);
+          canvas.className = 'block w-full h-auto';
+
+          const linkLayer = document.createElement('div');
+          linkLayer.className = 'pdf-link-layer';
+
+          wrap.appendChild(canvas);
+          wrap.appendChild(linkLayer);
+          pdfViewerContainer.appendChild(wrap);
+
+          const ctx = canvas.getContext('2d', { alpha: false });
+          const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null;
+          await page.render({ canvasContext: ctx, viewport, transform }).promise;
+
+          const annotations = await page.getAnnotations({ intent: 'display' });
+          for (const ann of annotations) {
+            if (ann.subtype !== 'Link' || !ann.url) continue;
+
+            const rect = pdfjsLib.Util.normalizeRect(
+              viewport.convertToViewportRectangle(ann.rect)
+            );
+            const [x1, y1, x2, y2] = rect;
+
+            const a = document.createElement('a');
+            a.href = ann.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.title = ann.url;
+            a.style.left = `${(x1 / viewport.width) * 100}%`;
+            a.style.top = `${(y1 / viewport.height) * 100}%`;
+            a.style.width = `${((x2 - x1) / viewport.width) * 100}%`;
+            a.style.height = `${((y2 - y1) / viewport.height) * 100}%`;
+
+            linkLayer.appendChild(a);
+          }
         }
       } catch (err) {
         pdfViewerContainer.innerHTML = '<p class="text-rose-400 text-sm mt-10">Błąd renderowania PDF. Użyj przycisku „Otwórz / Pobierz PDF” u góry.</p>';
@@ -518,7 +572,6 @@
       pdfViewerContainer.innerHTML = '';
     });
 
-    // Obsługa modalu dodawania (admin)
     openUploadBtn.addEventListener('click', () => {
       uploadMonth.value = getMonthKey(currentDate);
       uploadError.classList.add('hidden');
@@ -545,7 +598,6 @@
       uploadSubmitBtn.disabled = true;
       uploadSubmitBtn.textContent = 'Wysyłanie PDF...';
 
-      // 1. Wysłanie pliku do prywatnego Storage
       const { error: storageError } = await supabaseClient.storage
         .from(BUCKET_NAME)
         .upload(filePath, file, { contentType: 'application/pdf' });
@@ -558,7 +610,6 @@
         return;
       }
 
-      // 2. Zapis rekordu w tabeli ogloszenia
       const { error: dbError } = await supabaseClient.from('ogloszenia').insert({
         tytul: title,
         miesiac: monthKey,
@@ -576,7 +627,6 @@
 
       uploadModal.classList.add('hidden');
 
-      // Przełącz widok na miesiąc dodanego pliku i odśwież
       const [y, m] = monthKey.split('-').map(Number);
       currentDate = new Date(y, m - 1, 1);
       updateMonthUI();
