@@ -1,1140 +1,599 @@
 <!DOCTYPE html>
-<html lang="pl" class="dark">
+<html lang="pl">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TABLICA OGŁOSZEŃ - STARGARD POŁUDNIE</title>
-  <!-- Tailwind CSS CDN -->
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Inter Font -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <!-- PDF.js CDN -->
+  <!-- Supabase JS -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- PDF.js (podgląd miniatur i pełnych dokumentów) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            board: {
-              bg: '#0b0f17',
-              surface: '#111827',
-              card: '#161f30',
-              border: '#263248',
-            }
-          }
-        }
-      }
-    };
-  </script>
   <style>
-    /* Bazowe style tablicy i efektów 3D */
     body {
-      background-color: #0b0f17;
-      color: #f1f5f9;
-      overflow-x: hidden;
-      background-image:
-        radial-gradient(circle at 15% 10%, rgba(14, 165, 233, 0.12), transparent 40%),
-        radial-gradient(circle at 85% 20%, rgba(16, 185, 129, 0.10), transparent 42%),
-        radial-gradient(circle at 50% 95%, rgba(56, 189, 248, 0.08), transparent 50%);
+      background: radial-gradient(circle at top, #1e293b 0%, #0f172a 60%, #020617 100%);
+      min-height: 100vh;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
-    /* Kontener perspektywy 3D dla kafelków */
-    .tile-perspective {
+    /* Efekty 3D kafelków */
+    .perspective-wrap {
       perspective: 1100px;
     }
-
     .tile-3d {
       transform-style: preserve-3d;
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+      transition: transform 0.18s ease-out, box-shadow 0.25s ease-out;
       will-change: transform;
-      box-shadow:
-        0 14px 28px -8px rgba(0, 0, 0, 0.65),
-        0 4px 12px -2px rgba(14, 165, 233, 0.08),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      background: linear-gradient(145deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96));
+      box-shadow: 0 18px 35px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(148, 163, 184, 0.18);
     }
-
     .tile-3d:hover {
-      border-color: rgba(56, 189, 248, 0.55);
-      box-shadow:
-        0 26px 46px -12px rgba(0, 0, 0, 0.82),
-        0 0 28px -4px rgba(16, 185, 129, 0.18),
-        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      box-shadow: 0 28px 50px -15px rgba(56, 189, 248, 0.35), 0 0 0 1px rgba(56, 189, 248, 0.55);
     }
-
-    /* Dynamiczny refleks światła na kafelku 3D */
-    .tile-glare {
-      pointer-events: none;
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      opacity: 0;
-      transition: opacity 0.25s ease;
-      background: radial-gradient(
-        420px circle at var(--glare-x, 50%) var(--glare-y, 50%),
-        rgba(255, 255, 255, 0.18),
-        rgba(56, 189, 248, 0.06) 35%,
-        transparent 70%
-      );
-      z-index: 20;
+    .tile-inner-pop {
+      transform: translateZ(26px);
     }
-
-    .tile-perspective:hover .tile-glare,
-    .tile-perspective.is-touching .tile-glare {
-      opacity: 1;
-    }
-
-    /* Subtelna siatka tablicy ogłoszeń */
-    .board-grid-bg {
-      background-size: 28px 28px;
-      background-image:
-        linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
-    }
-
-    /* Niestandardowy scrollbar */
-    ::-webkit-scrollbar {
-      width: 8px;
-      height: 8px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #0f172a;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #334155;
-      border-radius: 9999px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #475569;
+    .pdf-thumb-canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 0.5rem;
+      background: #ffffff;
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col board-grid-bg selection:bg-sky-500/30 selection:text-sky-200">
+<body class="antialiased">
 
-  <!-- Komunikat toast (zamiast alert()) -->
-  <div id="toastContainer" class="fixed bottom-5 right-5 z-[90] flex flex-col gap-2 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"></div>
-
-  <!-- EKRAN LOGOWANIA (opcjonalny / szybkie logowanie symulowane) -->
-  <div id="loginScreen" class="fixed inset-0 z-[70] hidden items-center justify-center p-4 bg-slate-950/90 backdrop-blur-xl">
-    <div class="w-full max-w-md rounded-2xl bg-board-surface border border-board-border p-6 sm:p-8 shadow-2xl">
-      <div class="flex items-center gap-3 mb-6">
-        <div class="h-11 w-11 rounded-xl bg-gradient-to-br from-sky-500 to-emerald-500 flex items-center justify-center text-slate-950 font-extrabold shadow-lg shadow-sky-500/20">
-          SP
+  <!-- EKRAN LOGOWANIA -->
+  <div id="login-screen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900/90 backdrop-blur-xl border border-slate-700/70 rounded-2xl p-8 shadow-2xl">
+      <div class="text-center mb-8">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-400/30 text-sky-400 mb-4">
+          <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
         </div>
-        <div>
-          <p class="text-xs uppercase tracking-wider text-emerald-400 font-semibold">Chroniona tablica • PWA</p>
-          <h2 class="text-lg font-bold text-white leading-tight">TABLICA OGŁOSZEŃ - STARGARD POŁUDNIE</h2>
-        </div>
+        <h1 class="text-xl font-bold tracking-wide text-white">TABLICA OGŁOSZEŃ</h1>
+        <p class="text-sky-400 font-semibold text-sm tracking-widest mt-1">STARGARD POŁUDNIE</p>
+        <p class="text-slate-400 text-xs mt-3">Dostęp chroniony — zaloguj się swoimi danymi</p>
       </div>
 
-      <form id="loginForm" class="space-y-4">
+      <form id="login-form" class="space-y-4">
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">E-mail użytkownika (lista 20 osób)</label>
-          <input id="loginEmail" type="email" value="admin@stargard-poludnie.pl" required
-            class="w-full rounded-xl bg-board-bg border border-board-border px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Adres e-mail</label>
+          <input id="login-email" type="email" required placeholder="jan.kowalski@example.com"
+            class="w-full px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500" />
         </div>
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Hasło dostępu</label>
-          <input id="loginPassword" type="password" value="••••••••••••" required
-            class="w-full rounded-xl bg-board-bg border border-board-border px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Hasło</label>
+          <input id="login-password" type="password" required placeholder="••••••••"
+            class="w-full px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500" />
         </div>
-        <div class="flex items-center justify-between text-xs text-slate-400 pt-1">
-          <span>Tryb symulacji Supabase Auth</span>
-          <button type="button" id="fillViewerBtn" class="text-sky-400 hover:text-sky-300 underline">
-            Wpisz konto podglądu
-          </button>
-        </div>
-        <button type="submit" class="w-full rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-slate-950 font-bold py-3 text-sm transition shadow-lg shadow-sky-500/20">
-          Zaloguj się do tablicy
+        <div id="login-error" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2"></div>
+        <button id="login-btn" type="submit"
+          class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-semibold transition cursor-pointer">
+          Zaloguj się
         </button>
       </form>
-
-      <div class="mt-4 pt-4 border-t border-board-border flex flex-col sm:flex-row gap-2">
-        <button type="button" id="skipLoginBtn" class="flex-1 rounded-xl bg-board-card hover:bg-slate-700/70 border border-board-border py-2.5 px-4 text-xs font-semibold text-slate-200 transition">
-          Wejdź od razu w podgląd prototypu
-        </button>
-      </div>
     </div>
   </div>
 
-  <!-- NAGŁÓWEK APLIKACJI -->
-  <header class="sticky top-0 z-40 bg-board-bg/85 backdrop-blur-xl border-b border-board-border">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
-      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <!-- Nazwa i status bezpieczeństwa -->
-        <div class="flex items-start sm:items-center gap-3.5">
-          <div class="h-12 w-12 shrink-0 rounded-2xl bg-gradient-to-br from-sky-500 via-cyan-400 to-emerald-400 flex items-center justify-center text-slate-950 font-black text-base shadow-lg shadow-sky-500/20">
-            SP
-          </div>
-          <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight text-white">
-                TABLICA OGŁOSZEŃ - STARGARD POŁUDNIE
-              </h1>
-              <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                Chroniona tablica • Dostęp dla 20 osób
-              </span>
-            </div>
-            <p id="userSessionLabel" class="text-xs text-slate-400 mt-0.5">
-              Zalogowany jako: <span class="text-slate-200 font-medium">Koordynator (Administrator)</span> • Archiwum miesięczne PDF
-            </p>
-          </div>
-        </div>
-
-        <!-- Sterowanie rolą, dodawaniem i sesją -->
-        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <!-- Przełącznik roli -->
-          <div class="inline-flex rounded-xl bg-board-surface border border-board-border p-1" role="group" aria-label="Przełącznik roli">
-            <button id="roleAdminBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sky-500/20 text-sky-300 border border-sky-400/40">
-              Administrator
-            </button>
-            <button id="roleViewerBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white border border-transparent">
-              Podgląd 20 osób
-            </button>
-          </div>
-
-          <!-- Przycisk dodawania (widoczny dla Admina) -->
-          <button id="toggleUploadBtn" type="button" class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-slate-950 font-bold px-3.5 py-2 text-xs sm:text-sm transition shadow-md shadow-sky-500/20">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
-            </svg>
-            Dodaj plan PDF
-          </button>
-
-          <!-- Logowanie / Wylogowanie -->
-          <button id="openLoginBtn" type="button" class="inline-flex items-center gap-1.5 rounded-xl bg-board-surface hover:bg-board-card border border-board-border px-3 py-2 text-xs font-medium text-slate-200 transition">
-            <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
-            </svg>
-            <span id="authActionText">Wyloguj / Logowanie</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Przełącznik miesięcy (archiwum + bieżący miesiąc) -->
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
-        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0" id="monthTabs">
-          <!-- Generowane dynamicznie przez JS -->
-        </div>
-
-        <div class="flex items-center justify-between sm:justify-end gap-2 text-xs text-slate-400">
-          <span id="plansCounter" class="rounded-lg bg-board-surface border border-board-border px-2.5 py-1">0 planów</span>
-          <button id="prevMonthArrow" type="button" class="rounded-lg bg-board-surface hover:bg-board-card border border-board-border p-1.5 text-slate-300 transition" title="Poprzedni miesiąc">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <button id="nextMonthArrow" type="button" class="rounded-lg bg-board-surface hover:bg-board-card border border-board-border p-1.5 text-slate-300 transition" title="Następny miesiąc">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <!-- GŁÓWNA ZAWARTOŚĆ -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8">
-
-    <!-- PANEL DODAWANIA NOWEGO PLANU PDF (tylko Administrator) -->
-    <section id="uploadPanel" class="hidden rounded-2xl bg-board-surface/95 border border-sky-500/35 p-5 sm:p-6 shadow-2xl">
-      <div class="flex items-center justify-between gap-4 mb-4">
+  <!-- GŁÓWNA APLIKACJA -->
+  <div id="app-screen" class="hidden min-h-screen flex flex-col">
+    <!-- Nagłówek -->
+    <header class="sticky top-0 z-30 bg-slate-950/80 backdrop-blur-md border-b border-slate-800">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-            <span class="h-2.5 w-2.5 rounded-full bg-sky-400"></span>
-            Dodaj nowy plan / grafik PDF do tablicy
-          </h2>
-          <p class="text-xs text-slate-400 mt-0.5">
-            Pliki PDF są renderowane lokalnie przez PDF.js (miniatura 3D) i zapisywane w IndexedDB przeglądarki.
-          </p>
-        </div>
-        <button id="closeUploadBtn" type="button" class="rounded-lg p-2 text-slate-400 hover:text-white hover:bg-board-card transition" aria-label="Zamknij panel dodawania">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <form id="uploadForm" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <!-- Strefa Drag & Drop -->
-        <div class="lg:col-span-5">
-          <label id="dropZone" for="pdfFileInput"
-            class="flex flex-col items-center justify-center h-full min-h-[175px] rounded-xl border-2 border-dashed border-board-border hover:border-sky-400/70 bg-board-bg/70 p-5 text-center cursor-pointer transition">
-            <svg class="w-10 h-10 text-sky-400 mb-2.5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
-            </svg>
-            <p id="dropZoneTitle" class="text-sm font-semibold text-white">Przeciągnij plik .PDF lub kliknij, aby wybrać</p>
-            <p id="dropZoneMeta" class="text-xs text-slate-400 mt-1">Obsługa wielostronicowych grafików i planów</p>
-            <input id="pdfFileInput" type="file" accept="application/pdf,.pdf" class="hidden" />
-          </label>
+          <h1 class="text-lg sm:text-xl font-extrabold tracking-wide text-white">
+            TABLICA OGŁOSZEŃ <span class="text-sky-400">— STARGARD POŁUDNIE</span>
+          </h1>
+          <p id="user-info" class="text-xs text-slate-400 mt-0.5"></p>
         </div>
 
-        <!-- Metadane dokumentu -->
-        <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div class="sm:col-span-2">
-            <label for="planTitle" class="block text-xs font-semibold text-slate-300 mb-1.5">Tytuł planu / ogłoszenia</label>
-            <input id="planTitle" type="text" required placeholder="np. Grafik dyżurów — Grudzień Tydzień 4"
-              class="w-full rounded-xl bg-board-bg border border-board-border px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
-          </div>
-
-          <div>
-            <label for="planCategory" class="block text-xs font-semibold text-slate-300 mb-1.5">Kategoria / tag</label>
-            <select id="planCategory"
-              class="w-full rounded-xl bg-board-bg border border-board-border px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400">
-              <option value="Grafik pracy">Grafik pracy</option>
-              <option value="Plan terenu">Plan terenu</option>
-              <option value="Zmiany i zastępstwa">Zmiany i zastępstwa</option>
-              <option value="Komunikat">Komunikat</option>
-            </select>
-          </div>
-
-          <div>
-            <label for="planMonth" class="block text-xs font-semibold text-slate-300 mb-1.5">Miesiąc docelowy</label>
-            <select id="planMonth"
-              class="w-full rounded-xl bg-board-bg border border-board-border px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400">
-              <!-- Wypełniane dynamicznie -->
-            </select>
-          </div>
-
-          <div class="sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-            <span id="uploadStatus" class="text-xs text-slate-400">Gotowy do publikacji na tablicy.</span>
-            <button type="submit" id="submitPlanBtn" class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-5 py-2.5 text-sm transition shadow-lg shadow-emerald-500/20">
-              Opublikuj kafelek 3D
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <!-- Przełącznik miesięcy -->
+          <div class="flex items-center bg-slate-900 border border-slate-700 rounded-xl p-1">
+            <button id="prev-month" title="Poprzedni miesiąc"
+              class="px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white transition cursor-pointer">
+              ◀
+            </button>
+            <span id="current-month-label" class="px-3 text-sm font-semibold min-w-[140px] text-center capitalize text-white"></span>
+            <button id="next-month" title="Następny miesiąc"
+              class="px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white transition cursor-pointer">
+              ▶
             </button>
           </div>
+
+          <!-- Przycisk dodawania (tylko admin) -->
+          <button id="open-upload-btn"
+            class="hidden px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition cursor-pointer shadow-lg shadow-sky-500/20">
+            + Dodaj grafik
+          </button>
+
+          <!-- Wyloguj -->
+          <button id="logout-btn"
+            class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm transition cursor-pointer">
+            Wyloguj
+          </button>
         </div>
+      </div>
+    </header>
+
+    <!-- Siatka kafelków 3D -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">
+      <div id="status-bar" class="hidden mb-6 text-center text-sm text-sky-300 bg-sky-500/10 border border-sky-500/20 rounded-xl py-2.5 px-4"></div>
+
+      <div id="empty-state" class="hidden text-center py-20 px-4">
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 text-slate-400 mb-4">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+          </svg>
+        </div>
+        <h2 class="text-lg font-semibold text-slate-200">Brak dokumentów w tym miesiącu</h2>
+        <p class="text-sm text-slate-400 mt-1">Użyj strzałek u góry, aby sprawdzić archiwum z poprzednich miesięcy.</p>
+      </div>
+
+      <div id="tiles-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 perspective-wrap"></div>
+    </main>
+  </div>
+
+  <!-- MODAL: DODAWANIE GRAFIKU PDF (TYLKO ADMIN) -->
+  <div id="upload-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-5">
+        <h2 class="text-lg font-bold text-white">Dodaj nowy grafik (PDF)</h2>
+        <button id="close-upload-btn" class="text-slate-400 hover:text-white text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+
+      <form id="upload-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Tytuł dokumentu</label>
+          <input id="upload-title" type="text" required placeholder="np. Grafik – Tydzień 1"
+            class="w-full px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-sky-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Miesiąc</label>
+          <input id="upload-month" type="month" required
+            class="w-full px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white focus:outline-none focus:border-sky-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Plik PDF</label>
+          <input id="upload-file" type="file" accept="application/pdf" required
+            class="w-full text-sm text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-sky-500/20 file:text-sky-300 hover:file:bg-sky-500/30 cursor-pointer" />
+        </div>
+        <div id="upload-error" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2"></div>
+        <button id="upload-submit-btn" type="submit"
+          class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold transition cursor-pointer">
+          Opublikuj na tablicy
+        </button>
       </form>
-    </section>
-
-    <!-- BANER AKTYWNEGO MIESIĄCA -->
-    <section class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-board-border/80 pb-4">
-      <div>
-        <p id="monthBadge" class="text-xs font-bold uppercase tracking-widest text-sky-400">Bieżąca tablica miesięczna</p>
-        <h2 id="activeMonthHeading" class="text-2xl sm:text-3xl font-extrabold text-white mt-0.5">Grudzień 2026</h2>
-      </div>
-      <p class="text-xs sm:text-sm text-slate-400">
-        Najedź lub dotknij kafelek, aby poczuć głębię 3D. Kliknij, aby otworzyć pełny dokument.
-      </p>
-    </section>
-
-    <!-- SIATKA KAFELKÓW 3D -->
-    <section id="tilesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-      <!-- Kafelki generowane przez JS -->
-    </section>
-
-    <!-- STAN PUSTEGO MIESIĄCA -->
-    <div id="emptyState" class="hidden rounded-2xl bg-board-surface/70 border border-dashed border-board-border p-12 text-center">
-      <p class="text-base font-semibold text-slate-200">Brak opublikowanych planów w tym miesiącu</p>
-      <p class="text-xs text-slate-400 mt-1">Przełącz miesiąc w archiwum lub dodaj nowy PDF w trybie Administratora.</p>
     </div>
-  </main>
+  </div>
 
-  <!-- STOPKA -->
-  <footer class="border-t border-board-border bg-board-bg/80 mt-12">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-400">
-      <p>
-        <strong class="text-slate-200">Prototyp lokalny (PWA):</strong> Dane i dodane pliki PDF są przechowywane lokalnie w przeglądarce (IndexedDB) na potrzeby testów. Przed wdrożeniem produkcyjnym na GitHubie podepnij <span class="text-sky-400">Supabase Auth</span> (lista 20 osób) oraz <span class="text-emerald-400">prywatny Storage</span>.
-      </p>
-      <button id="resetDemoBtn" type="button" class="shrink-0 rounded-lg bg-board-surface hover:bg-board-card border border-board-border px-3 py-1.5 text-slate-300 transition">
-        Przywróć dane przykładowe
-      </button>
-    </div>
-  </footer>
-
-  <!-- MODAL PEŁNOWARTOŚCIOWEGO PODGLĄDU DOKUMENTU -->
-  <div id="viewerModal" class="fixed inset-0 z-[80] hidden flex-col bg-slate-950/95 backdrop-blur-xl">
-    <!-- Pasek narzędzi modalu -->
-    <div class="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 bg-board-surface border-b border-board-border">
-      <div class="min-w-0">
-        <div class="flex items-center gap-2">
-          <span id="viewerCategory" class="rounded-md bg-sky-500/15 border border-sky-400/30 px-2 py-0.5 text-[11px] font-semibold text-sky-300">Grafik</span>
-          <span id="viewerMeta" class="text-xs text-slate-400 truncate">Grudzień 2026</span>
-        </div>
-        <h3 id="viewerTitle" class="text-sm sm:text-base font-bold text-white truncate mt-0.5">Podgląd dokumentu</h3>
+  <!-- MODAL: PEŁNY PODGLĄD PDF -->
+  <div id="pdf-modal" class="hidden fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-md">
+    <div class="flex items-center justify-between px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800">
+      <div class="min-w-0 pr-4">
+        <h2 id="pdf-modal-title" class="text-sm sm:text-base font-bold text-white truncate"></h2>
       </div>
-
-      <div class="flex items-center gap-1.5 sm:gap-2">
-        <button id="zoomOutBtn" type="button" class="rounded-lg bg-board-card hover:bg-slate-700 border border-board-border px-2.5 py-1.5 text-xs font-semibold text-slate-200" title="Oddal">
-          −
-        </button>
-        <span id="zoomLabel" class="text-xs font-mono text-slate-300 min-w-[46px] text-center">100%</span>
-        <button id="zoomInBtn" type="button" class="rounded-lg bg-board-card hover:bg-slate-700 border border-board-border px-2.5 py-1.5 text-xs font-semibold text-slate-200" title="Przybliż">
-          +
-        </button>
-        <button id="fullscreenBtn" type="button" class="hidden sm:inline-flex items-center gap-1 rounded-lg bg-board-card hover:bg-slate-700 border border-board-border px-3 py-1.5 text-xs font-semibold text-slate-200">
-          Pełny ekran
-        </button>
-        <button id="downloadPlanBtn" type="button" class="inline-flex items-center gap-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-3 py-1.5 text-xs transition">
-          Pobierz
-        </button>
-        <button id="closeViewerBtn" type="button" class="rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 px-3 py-1.5 text-xs font-semibold transition">
-          Zamknij
+      <div class="flex items-center gap-2 shrink-0">
+        <a id="pdf-download-link" href="#" target="_blank" rel="noopener noreferrer"
+          class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs sm:text-sm font-medium border border-slate-700 transition">
+          Otwórz / Pobierz PDF
+        </a>
+        <button id="close-pdf-modal"
+          class="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs sm:text-sm font-medium border border-rose-500/30 transition cursor-pointer">
+          Zamknij ✕
         </button>
       </div>
     </div>
-
-    <!-- Obszar dokumentu -->
-    <div id="viewerScrollArea" class="flex-1 overflow-auto p-4 sm:p-8 flex items-start justify-center">
-      <div id="viewerCanvasWrap" class="transition-transform duration-150 origin-top w-full max-w-5xl">
-        <!-- Wypełniane dynamicznie (PDF.js canvas / iframe / przykładowy arkusz) -->
-      </div>
-    </div>
+    <div id="pdf-viewer-container" class="flex-1 overflow-auto p-4 sm:p-6 flex flex-col items-center gap-4"></div>
   </div>
 
   <script>
+    // ==============================
+    // KONFIGURACJA SUPABASE
+    // ==============================
+    const SUPABASE_URL = 'https://vbtubftxlcokvqsjbtcg.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable__wwx8nn8eGa06DLoSLakcg_QJAc71VM';
+    const ADMIN_EMAIL = 'krzysieksw87@gmail.com';
+    const BUCKET_NAME = 'grafiki-pdf';
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
     // Konfiguracja PDF.js worker
-    if (window.pdfjsLib) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc =
-        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    }
-
-    // Definicja miesięcy tablicy (archiwum + bieżący miesiąc)
-    const MONTHS = [
-      { key: '2026-10', label: 'Październik 2026', badge: 'Archiwum tablicy' },
-      { key: '2026-11', label: 'Listopad 2026', badge: 'Archiwum tablicy' },
-      { key: '2026-12', label: 'Grudzień 2026', badge: 'Bieżąca tablica miesięczna' },
-      { key: '2027-01', label: 'Styczeń 2027', badge: 'Zapowiedź / Nowy miesiąc' },
-    ];
-
-    // Przykładowe dane startowe (bez zewnętrznych plików)
-    const SEED_PLANS = [
-      {
-        id: 'seed-dec-1',
-        month: '2026-12',
-        title: 'Grafik dyżurów — Grudzień (Tyg. 1–2)',
-        category: 'Grafik pracy',
-        addedDate: '2026-12-01',
-        pages: 2,
-        isSeed: true,
-        accent: 'from-sky-500/30 to-cyan-500/10',
-        summaryRows: [
-          ['Poniedziałek', '06:00–14:00', 'Sektor A / B'],
-          ['Wtorek', '14:00–22:00', 'Sektor C'],
-          ['Środa', '06:00–14:00', 'Punkt Południe'],
-          ['Czwartek', 'Zmiana łączona', 'Cały rejon'],
-        ]
-      },
-      {
-        id: 'seed-dec-2',
-        month: '2026-12',
-        title: 'Plan sektorów i punktów — Stargard Południe',
-        category: 'Plan terenu',
-        addedDate: '2026-12-04',
-        pages: 1,
-        isSeed: true,
-        accent: 'from-emerald-500/30 to-teal-500/10',
-        summaryRows: [
-          ['Strefa 01', 'Ul. Południowa', 'Aktywna'],
-          ['Strefa 02', 'Osiedle Zachód-Płd', 'Aktywna'],
-          ['Strefa 03', 'Węzeł Logistyczny', 'Rezerwa'],
-        ]
-      },
-      {
-        id: 'seed-dec-3',
-        month: '2026-12',
-        title: 'Harmonogram świąteczny i zastępstwa',
-        category: 'Zmiany i zastępstwa',
-        addedDate: '2026-12-15',
-        pages: 3,
-        isSeed: true,
-        accent: 'from-indigo-500/30 to-sky-500/10',
-        summaryRows: [
-          ['24.12 Wigilia', 'Dyżur skrócony', 'Potwierdzone'],
-          ['26.12 Sobota', 'Obsada standard', 'Zatwierdzone'],
-          ['31.12 Sylwester', 'Zmiana nocna', 'Weryfikacja'],
-        ]
-      },
-      {
-        id: 'seed-nov-1',
-        month: '2026-11',
-        title: 'Archiwalny grafik — Listopad 2026',
-        category: 'Grafik pracy',
-        addedDate: '2026-11-01',
-        pages: 4,
-        isSeed: true,
-        accent: 'from-slate-500/30 to-sky-500/10',
-        summaryRows: [
-          ['Tydzień 1', 'Zamknięty', 'Archiwum'],
-          ['Tydzień 2', 'Zamknięty', 'Archiwum'],
-          ['Tydzień 3–4', 'Zamknięty', 'Archiwum'],
-        ]
-      },
-      {
-        id: 'seed-oct-1',
-        month: '2026-10',
-        title: 'Zestawienie zmian — Październik 2026',
-        category: 'Komunikat',
-        addedDate: '2026-10-02',
-        pages: 2,
-        isSeed: true,
-        accent: 'from-amber-500/25 to-emerald-500/10',
-        summaryRows: [
-          ['Raport końcowy', '100% obsady', 'Archiwum'],
-          ['Uwagi terenu', 'Brak incydentów', 'Zatwierdzone'],
-        ]
-      }
-    ];
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
     // Stan aplikacji
-    const state = {
-      activeMonth: '2026-12',
-      role: 'admin', // 'admin' | 'viewer'
-      userEmail: 'admin@stargard-poludnie.pl',
-      plans: [],
-      selectedFile: null,
-      viewerZoom: 1,
-      activePlan: null,
-      memoryFallbackPlans: [],
-      dbReady: false,
-    };
+    let currentUser = null;
+    let isAdmin = false;
+    let currentDate = new Date(); // domyślnie bieżący miesiąc
 
-    // IndexedDB helper z bezpiecznym fallbackiem do pamięci
-    const DB_NAME = 'StargardPoludnieBoardDB';
-    const STORE_NAME = 'plans';
+    // Elementy DOM
+    const loginScreen = document.getElementById('login-screen');
+    const appScreen = document.getElementById('app-screen');
+    const loginForm = document.getElementById('login-form');
+    const loginError = document.getElementById('login-error');
+    const loginBtn = document.getElementById('login-btn');
+    const logoutBtn = document.getElementById('logout-btn');
+    const userInfo = document.getElementById('user-info');
+    const openUploadBtn = document.getElementById('open-upload-btn');
+    const currentMonthLabel = document.getElementById('current-month-label');
+    const tilesGrid = document.getElementById('tiles-grid');
+    const emptyState = document.getElementById('empty-state');
+    const statusBar = document.getElementById('status-bar');
 
-    function openDB() {
-      return new Promise((resolve) => {
-        try {
-          const req = indexedDB.open(DB_NAME, 1);
-          req.onupgradeneeded = (e) => {
-            const db = e.target.result;
-            if (!db.objectStoreNames.contains(STORE_NAME)) {
-              db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-            }
-          };
-          req.onsuccess = () => {
-            state.dbReady = true;
-            resolve(req.result);
-          };
-          req.onerror = () => resolve(null);
-        } catch {
-          resolve(null);
-        }
+    // Modale
+    const uploadModal = document.getElementById('upload-modal');
+    const closeUploadBtn = document.getElementById('close-upload-btn');
+    const uploadForm = document.getElementById('upload-form');
+    const uploadTitle = document.getElementById('upload-title');
+    const uploadMonth = document.getElementById('upload-month');
+    const uploadFile = document.getElementById('upload-file');
+    const uploadError = document.getElementById('upload-error');
+    const uploadSubmitBtn = document.getElementById('upload-submit-btn');
+
+    const pdfModal = document.getElementById('pdf-modal');
+    const pdfModalTitle = document.getElementById('pdf-modal-title');
+    const pdfDownloadLink = document.getElementById('pdf-download-link');
+    const pdfViewerContainer = document.getElementById('pdf-viewer-container');
+    const closePdfModal = document.getElementById('close-pdf-modal');
+
+    // Pomocnicze: format YYYY-MM oraz polska nazwa miesiąca
+    function getMonthKey(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      return `${y}-${m}`;
+    }
+
+    function updateMonthUI() {
+      currentMonthLabel.textContent = currentDate.toLocaleDateString('pl-PL', {
+        month: 'long',
+        year: 'numeric'
       });
     }
 
-    async function loadUserPlansFromDB() {
-      const db = await openDB();
-      if (!db) return state.memoryFallbackPlans;
-      return new Promise((resolve) => {
-        try {
-          const tx = db.transaction(STORE_NAME, 'readonly');
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.getAll();
-          req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => resolve(state.memoryFallbackPlans);
-        } catch {
-          resolve(state.memoryFallbackPlans);
-        }
-      });
-    }
-
-    async function saveUserPlanToDB(plan) {
-      const db = await openDB();
-      if (!db) {
-        state.memoryFallbackPlans.push(plan);
+    function showStatus(msg) {
+      if (!msg) {
+        statusBar.classList.add('hidden');
         return;
       }
-      return new Promise((resolve) => {
-        try {
-          const tx = db.transaction(STORE_NAME, 'readwrite');
-          tx.objectStore(STORE_NAME).put(plan);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => {
-            state.memoryFallbackPlans.push(plan);
-            resolve();
-          };
-        } catch {
-          state.memoryFallbackPlans.push(plan);
-          resolve();
-        }
-      });
+      statusBar.textContent = msg;
+      statusBar.classList.remove('hidden');
     }
 
-    async function deleteUserPlanFromDB(id) {
-      const db = await openDB();
-      state.memoryFallbackPlans = state.memoryFallbackPlans.filter((p) => p.id !== id);
-      if (!db) return;
-      return new Promise((resolve) => {
-        try {
-          const tx = db.transaction(STORE_NAME, 'readwrite');
-          tx.objectStore(STORE_NAME).delete(id);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => resolve();
-        } catch {
-          resolve();
-        }
-      });
-    }
-
-    // Komunikaty toast
-    function showToast(message, type = 'info') {
-      const container = document.getElementById('toastContainer');
-      const el = document.createElement('div');
-      const colors = {
-        info: 'bg-board-surface border-sky-500/50 text-sky-200',
-        success: 'bg-board-surface border-emerald-500/50 text-emerald-200',
-        error: 'bg-board-surface border-rose-500/50 text-rose-200',
-      };
-      el.className = `pointer-events-auto rounded-xl border px-4 py-3 text-xs font-medium shadow-xl backdrop-blur-md transition ${colors[type] || colors.info}`;
-      el.textContent = message;
-      container.appendChild(el);
-      setTimeout(() => {
-        el.style.opacity = '0';
-        el.style.transform = 'translateY(8px)';
-        setTimeout(() => el.remove(), 250);
-      }, 3200);
-    }
-
-    // Renderowanie zakładek miesięcy i selecta formularza
-    function renderMonthsUI() {
-      const tabs = document.getElementById('monthTabs');
-      const select = document.getElementById('planMonth');
-      tabs.innerHTML = '';
-      select.innerHTML = '';
-
-      MONTHS.forEach((m) => {
-        const isActive = m.key === state.activeMonth;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = m.label;
-        btn.className = isActive
-          ? 'shrink-0 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-400/50 px-3.5 py-1.5 text-xs font-bold transition'
-          : 'shrink-0 rounded-xl bg-board-surface hover:bg-board-card text-slate-300 border border-board-border px-3.5 py-1.5 text-xs font-medium transition';
-        btn.addEventListener('click', () => {
-          state.activeMonth = m.key;
-          renderAll();
-        });
-        tabs.appendChild(btn);
-
-        const opt = document.createElement('option');
-        opt.value = m.key;
-        opt.textContent = m.label;
-        if (m.key === state.activeMonth) opt.selected = true;
-        select.appendChild(opt);
-      });
-
-      const currentObj = MONTHS.find((m) => m.key === state.activeMonth) || MONTHS[2];
-      document.getElementById('activeMonthHeading').textContent = currentObj.label;
-      document.getElementById('monthBadge').textContent = currentObj.badge;
-    }
-
-    // Aktualizacja widoczności elementów wg roli
-    function renderRoleUI() {
-      const isAdmin = state.role === 'admin';
-      const adminBtn = document.getElementById('roleAdminBtn');
-      const viewerBtn = document.getElementById('roleViewerBtn');
-      const uploadBtn = document.getElementById('toggleUploadBtn');
-      const uploadPanel = document.getElementById('uploadPanel');
-      const sessionLabel = document.getElementById('userSessionLabel');
-
-      if (isAdmin) {
-        adminBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sky-500/20 text-sky-300 border border-sky-400/40';
-        viewerBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white border border-transparent';
-        uploadBtn.classList.remove('hidden');
-        sessionLabel.innerHTML = `Zalogowany jako: <span class="text-sky-300 font-semibold">${state.userEmail} (Administrator)</span> • Pełny dostęp do publikacji`;
+    // Sprawdzenie sesji przy starcie
+    async function init() {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (session?.user) {
+        onLoginSuccess(session.user);
       } else {
-        viewerBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
-        adminBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white border border-transparent';
-        uploadBtn.classList.add('hidden');
-        uploadPanel.classList.add('hidden');
-        sessionLabel.innerHTML = `Zalogowany jako: <span class="text-emerald-300 font-semibold">Użytkownik 1/20 (Podgląd)</span> • Tylko odczyt planów`;
+        loginScreen.classList.remove('hidden');
+        appScreen.classList.add('hidden');
       }
     }
 
-    // Podpięcie efektu pochylenia 3D i refleksu (mysz + dotyk)
-    function attach3DTilt(perspectiveEl, cardEl, glareEl) {
-      const maxTilt = 11;
+    function onLoginSuccess(user) {
+      currentUser = user;
+      isAdmin = (user.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase();
+      loginScreen.classList.add('hidden');
+      appScreen.classList.remove('hidden');
+      userInfo.textContent = isAdmin
+        ? `Zalogowano jako Administrator (${user.email})`
+        : `Zalogowano: ${user.email}`;
 
-      const updateTilt = (clientX, clientY) => {
-        const rect = perspectiveEl.getBoundingClientRect();
-        const x = (clientX - rect.left) / rect.width;
-        const y = (clientY - rect.top) / rect.height;
-        const clampedX = Math.max(0, Math.min(1, x));
-        const clampedY = Math.max(0, Math.min(1, y));
+      if (isAdmin) {
+        openUploadBtn.classList.remove('hidden');
+      } else {
+        openUploadBtn.classList.add('hidden');
+      }
 
-        const rotateY = (clampedX - 0.5) * maxTilt * 2;
-        const rotateX = (0.5 - clampedY) * maxTilt * 2;
-
-        cardEl.style.transform = `rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg) translateZ(10px)`;
-        glareEl.style.setProperty('--glare-x', `${(clampedX * 100).toFixed(1)}%`);
-        glareEl.style.setProperty('--glare-y', `${(clampedY * 100).toFixed(1)}%`);
-      };
-
-      const resetTilt = () => {
-        perspectiveEl.classList.remove('is-touching');
-        cardEl.style.transform = 'rotateX(0deg) rotateY(0deg) translateZ(0px)';
-      };
-
-      perspectiveEl.addEventListener('mousemove', (e) => updateTilt(e.clientX, e.clientY));
-      perspectiveEl.addEventListener('mouseleave', resetTilt);
-
-      perspectiveEl.addEventListener('touchstart', (e) => {
-        if (e.touches.length > 0) {
-          perspectiveEl.classList.add('is-touching');
-          updateTilt(e.touches[0].clientX, e.touches[0].clientY);
-        }
-      }, { passive: true });
-
-      perspectiveEl.addEventListener('touchmove', (e) => {
-        if (e.touches.length > 0) {
-          updateTilt(e.touches[0].clientX, e.touches[0].clientY);
-        }
-      }, { passive: true });
-
-      perspectiveEl.addEventListener('touchend', resetTilt);
+      updateMonthUI();
+      loadAnnouncements();
     }
 
-    // Renderowanie miniatury PDF przez PDF.js na canvasie kafelka
-    async function renderPdfThumbnail(canvas, arrayBuffer) {
-      if (!window.pdfjsLib || !arrayBuffer) return;
+    // Obsługa logowania
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      loginError.classList.add('hidden');
+      loginBtn.disabled = true;
+      loginBtn.textContent = 'Logowanie...';
+
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+
+      loginBtn.disabled = false;
+      loginBtn.textContent = 'Zaloguj się';
+
+      if (error) {
+        loginError.textContent = 'Nieprawidłowy e-mail lub hasło.';
+        loginError.classList.remove('hidden');
+        return;
+      }
+
+      onLoginSuccess(data.user);
+    });
+
+    // Wylogowanie
+    logoutBtn.addEventListener('click', async () => {
+      await supabaseClient.auth.signOut();
+      currentUser = null;
+      isAdmin = false;
+      appScreen.classList.add('hidden');
+      loginScreen.classList.remove('hidden');
+      tilesGrid.innerHTML = '';
+    });
+
+    // Przełączanie miesięcy
+    document.getElementById('prev-month').addEventListener('click', () => {
+      currentDate.setMonth(currentDate.getMonth() - 1);
+      updateMonthUI();
+      loadAnnouncements();
+    });
+
+    document.getElementById('next-month').addEventListener('click', () => {
+      currentDate.setMonth(currentDate.getMonth() + 1);
+      updateMonthUI();
+      loadAnnouncements();
+    });
+
+    // Ładowanie ogłoszeń dla wybranego miesiąca
+    async function loadAnnouncements() {
+      const monthKey = getMonthKey(currentDate);
+      tilesGrid.innerHTML = '';
+      emptyState.classList.add('hidden');
+      showStatus('Ładowanie tablicy...');
+
+      const { data, error } = await supabaseClient
+        .from('ogloszenia')
+        .select('*')
+        .eq('miesiac', monthKey)
+        .order('utworzono', { ascending: false });
+
+      showStatus('');
+
+      if (error) {
+        showStatus('Błąd podczas pobierania dokumentów: ' + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      for (const item of data) {
+        const card = createTileCard(item);
+        tilesGrid.appendChild(card);
+        renderPdfThumbnail(item.sciezka_pdf, card.querySelector('.thumb-container'));
+      }
+    }
+
+    // Tworzenie kafelka 3D
+    function createTileCard(item) {
+      const card = document.createElement('div');
+      card.className = 'tile-3d rounded-2xl p-4 flex flex-col cursor-pointer relative group';
+
+      const createdDate = new Date(item.utworzono).toLocaleDateString('pl-PL', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+      });
+
+      card.innerHTML = `
+        <div class="tile-inner-pop flex flex-col h-full">
+          <div class="thumb-container aspect-[3/4] w-full rounded-xl bg-slate-800/80 border border-slate-700/80 overflow-hidden flex items-center justify-center mb-3">
+            <span class="text-xs text-slate-400">Generowanie podglądu...</span>
+          </div>
+          <div class="flex items-start justify-between gap-2 mt-auto">
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold text-white truncate" title="${escapeHtml(item.tytul)}">${escapeHtml(item.tytul)}</h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">Dodano: ${createdDate}</p>
+            </div>
+            ${isAdmin ? `
+              <button class="delete-btn shrink-0 p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/25 text-rose-400 border border-rose-500/20 transition cursor-pointer" title="Usuń dokument">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+
+      // Efekt przechylania 3D na ruch myszką
+      card.addEventListener('mousemove', (e) => {
+        const rect = card.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const centerX = rect.width / 2;
+        const centerY = rect.height / 2;
+        const rotateX = ((y - centerY) / centerY) * -10;
+        const rotateY = ((x - centerX) / centerX) * 10;
+        card.style.transform = `rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`;
+      });
+      card.addEventListener('mouseleave', () => {
+        card.style.transform = 'rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)';
+      });
+
+      // Kliknięcie otwiera pełny PDF
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.delete-btn')) return;
+        openFullPdf(item);
+      });
+
+      // Usuwanie (admin)
+      const delBtn = card.querySelector('.delete-btn');
+      if (delBtn) {
+        delBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (!confirm(`Czy na pewno usunąć "${item.tytul}"?`)) return;
+          showStatus('Usuwanie dokumentu...');
+          await supabaseClient.storage.from(BUCKET_NAME).remove([item.sciezka_pdf]);
+          const { error } = await supabaseClient.from('ogloszenia').delete().eq('id', item.id);
+          showStatus('');
+          if (error) {
+            alert('Nie udało się usunąć: ' + error.message);
+            return;
+          }
+          loadAnnouncements();
+        });
+      }
+
+      return card;
+    }
+
+    // Generowanie miniatury pierwszej strony PDF przez PDF.js
+    async function renderPdfThumbnail(filePath, container) {
       try {
-        const copy = arrayBuffer.slice(0);
-        const doc = await pdfjsLib.getDocument({ data: copy }).promise;
-        const page = await doc.getPage(1);
-        const viewport = page.getViewport({ scale: 0.65 });
+        const { data: signed, error } = await supabaseClient.storage
+          .from(BUCKET_NAME)
+          .createSignedUrl(filePath, 60 * 10); // ważny 10 min
+
+        if (error || !signed?.signedUrl) {
+          container.innerHTML = '<span class="text-xs text-rose-400">Brak dostępu do PDF</span>';
+          return;
+        }
+
+        const pdf = await pdfjsLib.getDocument(signed.signedUrl).promise;
+        const page = await pdf.getPage(1);
+        const viewport = page.getViewport({ scale: 0.7 });
+        const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
         canvas.width = viewport.width;
         canvas.height = viewport.height;
+        canvas.className = 'pdf-thumb-canvas';
+
         await page.render({ canvasContext: ctx, viewport }).promise;
+        container.innerHTML = '';
+        container.appendChild(canvas);
       } catch (err) {
-        console.warn('Błąd renderowania miniatury PDF:', err);
+        container.innerHTML = '<span class="text-xs text-slate-400 px-2 text-center">Dokument PDF (kliknij, aby otworzyć)</span>';
       }
     }
 
-    // Renderowanie kafelków 3D
-    function renderTiles() {
-      const grid = document.getElementById('tilesGrid');
-      const empty = document.getElementById('emptyState');
-      const counter = document.getElementById('plansCounter');
+    // Otwieranie pełnego dokumentu PDF w modalu
+    async function openFullPdf(item) {
+      pdfModalTitle.textContent = item.tytul;
+      pdfViewerContainer.innerHTML = '<p class="text-slate-300 text-sm mt-10">Ładowanie pełnego dokumentu PDF...</p>';
+      pdfModal.classList.remove('hidden');
 
-      const filtered = state.plans.filter((p) => p.month === state.activeMonth);
-      counter.textContent = `${filtered.length} ${filtered.length === 1 ? 'plan' : filtered.length < 5 ? 'plany' : 'planów'}`;
+      const { data: signed, error } = await supabaseClient.storage
+        .from(BUCKET_NAME)
+        .createSignedUrl(item.sciezka_pdf, 60 * 15);
 
-      grid.innerHTML = '';
-      if (filtered.length === 0) {
-        empty.classList.remove('hidden');
+      if (error || !signed?.signedUrl) {
+        pdfViewerContainer.innerHTML = '<p class="text-rose-400 text-sm mt-10">Nie udało się pobrać dokumentu.</p>';
         return;
       }
-      empty.classList.add('hidden');
 
-      filtered.forEach((plan) => {
-        const wrap = document.createElement('div');
-        wrap.className = 'tile-perspective';
+      pdfDownloadLink.href = signed.signedUrl;
 
-        const card = document.createElement('article');
-        card.className = 'tile-3d relative rounded-2xl bg-board-card border border-board-border overflow-hidden flex flex-col cursor-pointer h-full';
+      try {
+        const pdf = await pdfjsLib.getDocument(signed.signedUrl).promise;
+        pdfViewerContainer.innerHTML = '';
 
-        const glare = document.createElement('div');
-        glare.className = 'tile-glare';
-        card.appendChild(glare);
-
-        // Miniatura dokumentu
-        const preview = document.createElement('div');
-        preview.className = `relative h-48 w-full bg-gradient-to-br ${plan.accent || 'from-sky-500/25 to-emerald-500/10'} p-3.5 border-b border-board-border/80 overflow-hidden flex items-center justify-center`;
-
-        if (plan.pdfBuffer && window.pdfjsLib) {
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+          const page = await pdf.getPage(pageNum);
+          const scale = window.innerWidth < 640 ? 1.1 : 1.5;
+          const viewport = page.getViewport({ scale });
           const canvas = document.createElement('canvas');
-          canvas.className = 'max-h-full max-w-full rounded-lg shadow-lg bg-white object-contain';
-          preview.appendChild(canvas);
-          renderPdfThumbnail(canvas, plan.pdfBuffer);
-        } else {
-          // Estetyczny podgląd graficzny planu/harmonogramu dla danych przykładowych
-          const rowsHtml = (plan.summaryRows || [])
-            .map(
-              (r) => `
-              <div class="grid grid-cols-3 gap-1.5 text-[10px] py-1 px-2 rounded bg-slate-950/65 border border-white/10 text-slate-200">
-                <span class="font-semibold truncate">${r[0]}</span>
-                <span class="text-sky-300 truncate">${r[1]}</span>
-                <span class="text-emerald-300 text-right truncate">${r[2]}</span>
-              </div>`
-            )
-            .join('');
-          preview.innerHTML = `
-            <div class="w-full h-full rounded-xl bg-slate-950/75 border border-white/10 p-3 flex flex-col justify-between shadow-inner">
-              <div class="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                <span>Podgląd PDF</span>
-                <span class="text-sky-400 font-semibold">${plan.category}</span>
-              </div>
-              <div class="space-y-1.5 my-auto">${rowsHtml}</div>
-              <div class="h-1 w-2/3 rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 opacity-70"></div>
-            </div>
-          `;
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          canvas.className = 'max-w-full h-auto rounded-lg shadow-2xl bg-white';
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          pdfViewerContainer.appendChild(canvas);
         }
-
-        // Przycisk usunięcia (tylko Administrator)
-        if (state.role === 'admin' && !plan.isSeed) {
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.title = 'Usuń plan';
-          delBtn.className = 'absolute top-2.5 right-2.5 z-30 rounded-lg bg-rose-500/85 hover:bg-rose-500 text-white p-1.5 shadow-lg transition';
-          delBtn.innerHTML = `
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>`;
-          delBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            await deleteUserPlanFromDB(plan.id);
-            state.plans = state.plans.filter((p) => p.id !== plan.id);
-            renderTiles();
-            showToast('Usunięto plan z tablicy.', 'info');
-          });
-          card.appendChild(delBtn);
-        }
-
-        card.appendChild(preview);
-
-        // Treść kafelka
-        const body = document.createElement('div');
-        body.className = 'p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3';
-        body.innerHTML = `
-          <div>
-            <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="rounded-md bg-sky-500/15 border border-sky-400/30 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
-                ${plan.category}
-              </span>
-              <span class="text-[11px] text-slate-400">${plan.pages || 1} str.</span>
-            </div>
-            <h3 class="text-sm sm:text-base font-bold text-white leading-snug">${plan.title}</h3>
-          </div>
-          <div class="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-board-border/70">
-            <span>Dodano: ${plan.addedDate}</span>
-            <span class="text-emerald-400 font-semibold group-hover:translate-x-0.5 transition">Otwórz PDF →</span>
-          </div>
-        `;
-        card.appendChild(body);
-
-        card.addEventListener('click', () => openViewerModal(plan));
-        attach3DTilt(wrap, card, glare);
-
-        wrap.appendChild(card);
-        grid.appendChild(wrap);
-      });
-    }
-
-    function renderAll() {
-      renderMonthsUI();
-      renderRoleUI();
-      renderTiles();
-    }
-
-    // Modal podglądu pełnowartościowego dokumentu
-    async function openViewerModal(plan) {
-      state.activePlan = plan;
-      state.viewerZoom = 1;
-      document.getElementById('zoomLabel').textContent = '100%';
-
-      const monthObj = MONTHS.find((m) => m.key === plan.month);
-      document.getElementById('viewerCategory').textContent = plan.category;
-      document.getElementById('viewerMeta').textContent = `${monthObj ? monthObj.label : plan.month} • ${plan.addedDate}`;
-      document.getElementById('viewerTitle').textContent = plan.title;
-
-      const wrap = document.getElementById('viewerCanvasWrap');
-      wrap.style.transform = 'scale(1)';
-      wrap.innerHTML = '<div class="text-center text-slate-400 py-12 text-sm">Ładowanie dokumentu PDF...</div>';
-
-      const modal = document.getElementById('viewerModal');
-      modal.classList.remove('hidden');
-      modal.classList.add('flex');
-
-      if (plan.pdfBuffer && window.pdfjsLib) {
-        try {
-          const doc = await pdfjsLib.getDocument({ data: plan.pdfBuffer.slice(0) }).promise;
-          wrap.innerHTML = '';
-          const totalPages = Math.min(doc.numPages, 15);
-          for (let p = 1; p <= totalPages; p++) {
-            const page = await doc.getPage(p);
-            const viewport = page.getViewport({ scale: 1.35 });
-            const canvas = document.createElement('canvas');
-            canvas.className = 'w-full h-auto rounded-xl shadow-2xl bg-white mb-5 border border-white/10';
-            const ctx = canvas.getContext('2d');
-            canvas.width = viewport.width;
-            canvas.height = viewport.height;
-            await page.render({ canvasContext: ctx, viewport }).promise;
-            wrap.appendChild(canvas);
-          }
-        } catch {
-          wrap.innerHTML = '<div class="rounded-xl bg-board-surface border border-board-border p-8 text-center text-rose-300 text-sm">Nie udało się wyrenderować pliku PDF. Użyj przycisku Pobierz.</div>';
-        }
-      } else {
-        // Podgląd przykładowego dokumentu
-        const rows = (plan.summaryRows || [])
-          .map(
-            (r) => `
-            <tr class="border-b border-slate-800">
-              <td class="py-3 px-4 font-semibold text-white">${r[0]}</td>
-              <td class="py-3 px-4 text-sky-300">${r[1]}</td>
-              <td class="py-3 px-4 text-emerald-300">${r[2]}</td>
-            </tr>`
-          )
-          .join('');
-
-        wrap.innerHTML = `
-          <div class="rounded-2xl bg-board-surface border border-board-border p-6 sm:p-10 shadow-2xl space-y-6">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-board-border pb-4">
-              <div>
-                <p class="text-xs uppercase tracking-wider text-sky-400 font-bold">TABLICA OGŁOSZEŃ - STARGARD POŁUDNIE</p>
-                <h4 class="text-xl sm:text-2xl font-extrabold text-white mt-1">${plan.title}</h4>
-              </div>
-              <span class="text-xs text-slate-400">Dokument przykładowy (${plan.pages || 1} str.)</span>
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-sm">
-                <thead>
-                  <tr class="text-xs uppercase text-slate-400 border-b border-board-border">
-                    <th class="py-2.5 px-4">Pozycja / Dzień</th>
-                    <th class="py-2.5 px-4">Zmiana / Strefa</th>
-                    <th class="py-2.5 px-4">Status</th>
-                  </tr>
-                </thead>
-                <tbody>${rows}</tbody>
-              </table>
-            </div>
-          </div>
-        `;
+      } catch (err) {
+        pdfViewerContainer.innerHTML = '<p class="text-rose-400 text-sm mt-10">Błąd renderowania PDF. Użyj przycisku „Otwórz / Pobierz PDF” u góry.</p>';
       }
     }
 
-    function closeViewerModal() {
-      const modal = document.getElementById('viewerModal');
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-      state.activePlan = null;
+    closePdfModal.addEventListener('click', () => {
+      pdfModal.classList.add('hidden');
+      pdfViewerContainer.innerHTML = '';
+    });
+
+    // Obsługa modalu dodawania (admin)
+    openUploadBtn.addEventListener('click', () => {
+      uploadMonth.value = getMonthKey(currentDate);
+      uploadError.classList.add('hidden');
+      uploadForm.reset();
+      uploadMonth.value = getMonthKey(currentDate);
+      uploadModal.classList.remove('hidden');
+    });
+
+    closeUploadBtn.addEventListener('click', () => {
+      uploadModal.classList.add('hidden');
+    });
+
+    uploadForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      uploadError.classList.add('hidden');
+      const file = uploadFile.files[0];
+      if (!file) return;
+
+      const title = uploadTitle.value.trim();
+      const monthKey = uploadMonth.value;
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const filePath = `${monthKey}/${Date.now()}_${safeName}`;
+
+      uploadSubmitBtn.disabled = true;
+      uploadSubmitBtn.textContent = 'Wysyłanie PDF...';
+
+      // 1. Wysłanie pliku do prywatnego Storage
+      const { error: storageError } = await supabaseClient.storage
+        .from(BUCKET_NAME)
+        .upload(filePath, file, { contentType: 'application/pdf' });
+
+      if (storageError) {
+        uploadSubmitBtn.disabled = false;
+        uploadSubmitBtn.textContent = 'Opublikuj na tablicy';
+        uploadError.textContent = 'Błąd zapisu PDF: ' + storageError.message;
+        uploadError.classList.remove('hidden');
+        return;
+      }
+
+      // 2. Zapis rekordu w tabeli ogloszenia
+      const { error: dbError } = await supabaseClient.from('ogloszenia').insert({
+        tytul: title,
+        miesiac: monthKey,
+        sciezka_pdf: filePath
+      });
+
+      uploadSubmitBtn.disabled = false;
+      uploadSubmitBtn.textContent = 'Opublikuj na tablicy';
+
+      if (dbError) {
+        uploadError.textContent = 'Błąd zapisu do bazy: ' + dbError.message;
+        uploadError.classList.remove('hidden');
+        return;
+      }
+
+      uploadModal.classList.add('hidden');
+
+      // Przełącz widok na miesiąc dodanego pliku i odśwież
+      const [y, m] = monthKey.split('-').map(Number);
+      currentDate = new Date(y, m - 1, 1);
+      updateMonthUI();
+      loadAnnouncements();
+    });
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[m]));
     }
 
-    // Obsługa zdarzeń
-    function bindEvents() {
-      // Przełącznik ról
-      document.getElementById('roleAdminBtn').addEventListener('click', () => {
-        state.role = 'admin';
-        renderAll();
-        showToast('Przełączono na rolę: Administrator', 'info');
-      });
-
-      document.getElementById('roleViewerBtn').addEventListener('click', () => {
-        state.role = 'viewer';
-        renderAll();
-        showToast('Przełączono na rolę: Podgląd (1 z 20 osób)', 'info');
-      });
-
-      // Strzałki miesięcy
-      const shiftMonth = (delta) => {
-        const idx = MONTHS.findIndex((m) => m.key === state.activeMonth);
-        const nextIdx = (idx + delta + MONTHS.length) % MONTHS.length;
-        state.activeMonth = MONTHS[nextIdx].key;
-        renderAll();
-      };
-      document.getElementById('prevMonthArrow').addEventListener('click', () => shiftMonth(-1));
-      document.getElementById('nextMonthArrow').addEventListener('click', () => shiftMonth(1));
-
-      // Panel dodawania PDF
-      const uploadPanel = document.getElementById('uploadPanel');
-      document.getElementById('toggleUploadBtn').addEventListener('click', () => {
-        uploadPanel.classList.toggle('hidden');
-        document.getElementById('planMonth').value = state.activeMonth;
-      });
-      document.getElementById('closeUploadBtn').addEventListener('click', () => {
-        uploadPanel.classList.add('hidden');
-      });
-
-      // Wybór pliku i Drag & Drop
-      const fileInput = document.getElementById('pdfFileInput');
-      const dropZone = document.getElementById('dropZone');
-
-      const handleFileSelection = (file) => {
-        if (!file) return;
-        const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-        if (!isPdf) {
-          showToast('Wybierz poprawny plik w formacie .PDF', 'error');
-          return;
-        }
-        state.selectedFile = file;
-        document.getElementById('dropZoneTitle').textContent = file.name;
-        document.getElementById('dropZoneMeta').textContent = `${(file.size / 1024).toFixed(0)} KB • Gotowy do publikacji`;
-        if (!document.getElementById('planTitle').value.trim()) {
-          document.getElementById('planTitle').value = file.name.replace(/\.pdf$/i, '');
-        }
-      };
-
-      fileInput.addEventListener('change', (e) => handleFileSelection(e.target.files[0]));
-
-      ['dragenter', 'dragover'].forEach((evt) => {
-        dropZone.addEventListener(evt, (e) => {
-          e.preventDefault();
-          dropZone.classList.add('border-sky-400', 'bg-sky-500/10');
-        });
-      });
-      ['dragleave', 'drop'].forEach((evt) => {
-        dropZone.addEventListener(evt, (e) => {
-          e.preventDefault();
-          dropZone.classList.remove('border-sky-400', 'bg-sky-500/10');
-        });
-      });
-      dropZone.addEventListener('drop', (e) => {
-        const file = e.dataTransfer.files && e.dataTransfer.files[0];
-        handleFileSelection(file);
-      });
-
-      // Publikacja nowego planu PDF
-      document.getElementById('uploadForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const title = document.getElementById('planTitle').value.trim();
-        const category = document.getElementById('planCategory').value;
-        const month = document.getElementById('planMonth').value;
-        const statusEl = document.getElementById('uploadStatus');
-
-        if (!state.selectedFile) {
-          showToast('Najpierw wybierz plik PDF.', 'error');
-          return;
-        }
-
-        statusEl.textContent = 'Przetwarzanie PDF i zapisywanie...';
-        let pageCount = 1;
-        let buffer = null;
-
-        try {
-          buffer = await state.selectedFile.arrayBuffer();
-          if (window.pdfjsLib) {
-            const pdfDoc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
-            pageCount = pdfDoc.numPages || 1;
-          }
-        } catch {
-          showToast('Uwaga: plik zapisany, ale nie udało się odczytać liczby stron.', 'info');
-        }
-
-        const newPlan = {
-          id: 'plan-' + Date.now(),
-          month,
-          title,
-          category,
-          addedDate: new Date().toISOString().slice(0, 10),
-          pages: pageCount,
-          isSeed: false,
-          fileName: state.selectedFile.name,
-          pdfBuffer: buffer,
-          accent: 'from-sky-500/30 to-emerald-500/20',
-        };
-
-        await saveUserPlanToDB(newPlan);
-        state.plans.unshift(newPlan);
-        state.activeMonth = month;
-
-        // Reset formularza
-        e.target.reset();
-        state.selectedFile = null;
-        document.getElementById('dropZoneTitle').textContent = 'Przeciągnij plik .PDF lub kliknij, aby wybrać';
-        document.getElementById('dropZoneMeta').textContent = 'Obsługa wielostronicowych grafików i planów';
-        statusEl.textContent = 'Opublikowano!';
-        uploadPanel.classList.add('hidden');
-
-        renderAll();
-        showToast(`Dodano plan: "${title}"`, 'success');
-      });
-
-      // Logowanie / wylogowanie (symulacja)
-      const loginScreen = document.getElementById('loginScreen');
-      document.getElementById('openLoginBtn').addEventListener('click', () => {
-        loginScreen.classList.remove('hidden');
-        loginScreen.classList.add('flex');
-      });
-      document.getElementById('skipLoginBtn').addEventListener('click', () => {
-        loginScreen.classList.add('hidden');
-        loginScreen.classList.remove('flex');
-      });
-      document.getElementById('fillViewerBtn').addEventListener('click', () => {
-        document.getElementById('loginEmail').value = 'osoba07@stargard-poludnie.pl';
-      });
-      document.getElementById('loginForm').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const email = document.getElementById('loginEmail').value.trim();
-        state.userEmail = email;
-        state.role = email.toLowerCase().includes('admin') ? 'admin' : 'viewer';
-        loginScreen.classList.add('hidden');
-        loginScreen.classList.remove('flex');
-        renderAll();
-        showToast(`Zalogowano jako ${email}`, 'success');
-      });
-
-      // Sterowanie modalem podglądu
-      document.getElementById('closeViewerBtn').addEventListener('click', closeViewerModal);
-      document.getElementById('viewerModal').addEventListener('click', (e) => {
-        if (e.target.id === 'viewerModal') closeViewerModal();
-      });
-
-      const applyZoom = (delta) => {
-        state.viewerZoom = Math.max(0.6, Math.min(2.0, +(state.viewerZoom + delta).toFixed(2)));
-        document.getElementById('viewerCanvasWrap').style.transform = `scale(${state.viewerZoom})`;
-        document.getElementById('zoomLabel').textContent = `${Math.round(state.viewerZoom * 100)}%`;
-      };
-      document.getElementById('zoomInBtn').addEventListener('click', () => applyZoom(0.15));
-      document.getElementById('zoomOutBtn').addEventListener('click', () => applyZoom(-0.15));
-
-      document.getElementById('fullscreenBtn').addEventListener('click', () => {
-        const modal = document.getElementById('viewerModal');
-        if (!document.fullscreenElement && modal.requestFullscreen) {
-          modal.requestFullscreen().catch(() => {});
-        } else if (document.exitFullscreen) {
-          document.exitFullscreen().catch(() => {});
-        }
-      });
-
-      document.getElementById('downloadPlanBtn').addEventListener('click', () => {
-        const plan = state.activePlan;
-        if (!plan) return;
-        if (plan.pdfBuffer) {
-          const blob = new Blob([plan.pdfBuffer], { type: 'application/pdf' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = plan.fileName || `${plan.title}.pdf`;
-          a.click();
-          URL.revokeObjectURL(url);
-          showToast('Rozpoczęto pobieranie PDF.', 'success');
-        } else {
-          // Eksport podsumowania tekstowego dla dokumentu przykładowego
-          const txt = [
-            'TABLICA OGŁOSZEŃ - STARGARD POŁUDNIE',
-            `Tytuł: ${plan.title}`,
-            `Miesiąc: ${plan.month}`,
-            ...(plan.summaryRows || []).map((r) => r.join(' | ')),
-          ].join('\n');
-          const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${plan.id}.txt`;
-          a.click();
-          URL.revokeObjectURL(url);
-          showToast('Pobrano podsumowanie przykładowego planu.', 'info');
-        }
-      });
-
-      // Przywracanie danych przykładowych (czyści tylko lokalne plany użytkownika)
-      document.getElementById('resetDemoBtn').addEventListener('click', async () => {
-        const userPlans = state.plans.filter((p) => !p.isSeed);
-        for (const p of userPlans) {
-          await deleteUserPlanFromDB(p.id);
-        }
-        state.plans = [...SEED_PLANS];
-        renderTiles();
-        showToast('Przywrócono dane przykładowe.', 'info');
-      });
-    }
-
-    // Inicjalizacja aplikacji
-    (async function init() {
-      bindEvents();
-      const savedUserPlans = await loadUserPlansFromDB();
-      state.plans = [...savedUserPlans, ...SEED_PLANS];
-      renderAll();
-    })();
+    init();
   </script>
 </body>
 </html>
