@@ -43,6 +43,37 @@
       background: #ffffff;
     }
 
+    /* Wizualne pineski na kafelkach 3D */
+    .pushpin {
+      position: absolute;
+      top: -8px;
+      left: 50%;
+      transform: translateX(-50%) translateZ(42px);
+      width: 20px;
+      height: 20px;
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 20;
+      box-shadow:
+        0 6px 10px rgba(0, 0, 0, 0.55),
+        inset -3px -3px 6px rgba(0, 0, 0, 0.35),
+        inset 3px 3px 6px rgba(255, 255, 255, 0.55);
+    }
+    .pushpin::after {
+      content: "";
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.75);
+    }
+    .pin-sky { background: radial-gradient(circle at 35% 30%, #7dd3fc, #0284c7); }
+    .pin-rose { background: radial-gradient(circle at 35% 30%, #fda4af, #e11d48); }
+    .pin-amber { background: radial-gradient(circle at 35% 30%, #fde68a, #d97706); }
+    .pin-emerald { background: radial-gradient(circle at 35% 30%, #6ee7b7, #059669); }
+
     /* Warstwa klikalnych linków nad stroną PDF */
     .pdf-page-wrap {
       position: relative;
@@ -157,7 +188,7 @@
         <p class="text-sm text-slate-400 mt-1">Użyj strzałek u góry, aby sprawdzić archiwum z poprzednich miesięcy.</p>
       </div>
 
-      <div id="tiles-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 perspective-wrap"></div>
+      <div id="tiles-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8 pt-2 perspective-wrap"></div>
     </main>
   </div>
 
@@ -399,7 +430,14 @@
         year: 'numeric'
       });
 
+      const pinColors = ['pin-sky', 'pin-rose', 'pin-amber', 'pin-emerald'];
+      const pinSeed = String(item.id || item.tytul || '')
+        .split('')
+        .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+      const pinClass = pinColors[pinSeed % pinColors.length];
+
       card.innerHTML = `
+        <span class="pushpin ${pinClass}" aria-hidden="true"></span>
         <div class="tile-inner-pop flex flex-col h-full">
           <div class="thumb-container aspect-[3/4] w-full rounded-xl bg-slate-800/80 border border-slate-700/80 overflow-hidden flex items-center justify-center mb-3">
             <span class="text-xs text-slate-400">Generowanie podglądu...</span>
