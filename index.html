@@ -145,29 +145,38 @@
           <p id="user-info" class="text-xs text-slate-400 mt-0.5"></p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
           <!-- Przełącznik miesięcy -->
-          <div class="flex items-center bg-slate-900 border border-slate-700 rounded-xl p-1">
+          <div class="flex items-center bg-slate-900 border border-slate-700 rounded-xl p-1 shrink-0">
             <button id="prev-month" title="Poprzedni miesiąc"
               class="px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white transition cursor-pointer">
               ◀
             </button>
-            <span id="current-month-label" class="px-3 text-sm font-semibold min-w-[140px] text-center capitalize text-white"></span>
+            <span id="current-month-label" class="px-2.5 text-xs sm:text-sm font-semibold min-w-[115px] sm:min-w-[140px] text-center capitalize text-white"></span>
             <button id="next-month" title="Następny miesiąc"
               class="px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white transition cursor-pointer">
               ▶
             </button>
           </div>
 
+          <!-- Przycisk odświeżania (zawsze widoczny na smartfonie) -->
+          <button id="refresh-btn" type="button" title="Odśwież tablicę" aria-label="Odśwież tablicę"
+            class="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 active:scale-[0.98] border border-sky-400/40 text-sky-300 hover:text-sky-200 text-xs sm:text-sm font-semibold transition cursor-pointer">
+            <svg id="refresh-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>Odśwież</span>
+          </button>
+
           <!-- Przycisk dodawania (tylko admin) -->
           <button id="open-upload-btn"
-            class="hidden px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition cursor-pointer shadow-lg shadow-sky-500/20">
+            class="hidden shrink-0 px-3.5 sm:px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs sm:text-sm transition cursor-pointer shadow-lg shadow-sky-500/20">
             + Dodaj grafik
           </button>
 
           <!-- Wyloguj -->
           <button id="logout-btn"
-            class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm transition cursor-pointer">
+            class="shrink-0 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-xs sm:text-sm transition cursor-pointer">
             Wyloguj
           </button>
         </div>
@@ -271,6 +280,8 @@
     const loginError = document.getElementById('login-error');
     const loginBtn = document.getElementById('login-btn');
     const logoutBtn = document.getElementById('logout-btn');
+    const refreshBtn = document.getElementById('refresh-btn');
+    const refreshIcon = document.getElementById('refresh-icon');
     const userInfo = document.getElementById('user-info');
     const openUploadBtn = document.getElementById('open-upload-btn');
     const currentMonthLabel = document.getElementById('current-month-label');
@@ -375,6 +386,18 @@
       appScreen.classList.add('hidden');
       loginScreen.classList.remove('hidden');
       tilesGrid.innerHTML = '';
+    });
+
+    refreshBtn.addEventListener('click', async () => {
+      if (!currentUser) return;
+      refreshBtn.disabled = true;
+      refreshIcon.classList.add('animate-spin');
+      try {
+        await loadAnnouncements();
+      } finally {
+        refreshIcon.classList.remove('animate-spin');
+        refreshBtn.disabled = false;
+      }
     });
 
     document.getElementById('prev-month').addEventListener('click', () => {
