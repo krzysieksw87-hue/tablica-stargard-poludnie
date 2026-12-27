@@ -138,15 +138,30 @@
       outline: 1px solid rgba(56, 189, 248, 0.7);
     }
   
-    /* Druk na A4 i pełnoekranowy podgląd PDF */
+    /* Przewijanie na tablecie/smartfonie w podglądzie PDF */
+    #pdf-viewer-container {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      touch-action: pan-y pinch-zoom;
+    }
+    .pdf-page-wrap {
+      touch-action: pan-y pinch-zoom;
+    }
+
+    /* Druk na A4: w kolorze, bez dodatkowych dopisków, dokładna liczba stron PDF */
     @media print {
       @page {
         size: A4 portrait;
-        margin: 10mm;
+        margin: 0;
       }
-      body {
+      html, body {
+        width: 210mm;
+        margin: 0 !important;
+        padding: 0 !important;
         background: #ffffff !important;
         color: #000000 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
       }
       #login-screen,
       #app-screen,
@@ -157,24 +172,43 @@
       #pdf-modal {
         position: static !important;
         display: block !important;
+        width: 210mm !important;
         background: #ffffff !important;
         inset: auto !important;
+        overflow: visible !important;
       }
       #pdf-viewer-container {
+        display: block !important;
         overflow: visible !important;
         padding: 0 !important;
+        margin: 0 !important;
         gap: 0 !important;
+        width: 210mm !important;
       }
       .pdf-page-wrap {
-        width: 100% !important;
-        max-width: 100% !important;
+        display: block !important;
+        width: 210mm !important;
+        height: 296.5mm !important;
+        max-width: 210mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border-radius: 0 !important;
         box-shadow: none !important;
+        overflow: hidden !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
         break-after: page;
         page-break-after: always;
       }
       .pdf-page-wrap:last-child {
-        break-after: auto;
-        page-break-after: auto;
+        break-after: auto !important;
+        page-break-after: auto !important;
+      }
+      .pdf-page-wrap canvas {
+        width: 210mm !important;
+        height: 296.5mm !important;
+        object-fit: contain;
+        display: block !important;
       }
       .pdf-link-layer {
         display: none !important;
@@ -323,7 +357,7 @@
   </div>
 
   <!-- MODAL: PEŁNY PODGLĄD PDF -->
-  <div id="pdf-modal" class="hidden fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-md">
+  <div id="pdf-modal" class="hidden fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-md overflow-hidden">
     <div class="no-print flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-3 bg-slate-900 border-b border-slate-800">
       <div class="min-w-0 pr-2 flex-1">
         <h2 id="pdf-modal-title" class="text-sm sm:text-base font-bold text-white truncate"></h2>
@@ -751,6 +785,8 @@
           const linkLayer = document.createElement('div');
           linkLayer.className = 'pdf-link-layer';
 
+          wrap.dataset.pageNum = String(pageNum);
+          wrap.dataset.totalPages = String(pdf.numPages);
           wrap.appendChild(canvas);
           wrap.appendChild(linkLayer);
           pdfViewerContainer.appendChild(wrap);
@@ -798,6 +834,16 @@
 
     const pdfPrintBtn = document.getElementById('pdf-print-btn');
     pdfPrintBtn.addEventListener('click', () => {
+      const pages = pdfViewerContainer.querySelectorAll('.pdf-page-wrap');
+      pages.forEach((p, idx) => {
+        if (pages.length === 1 || idx === pages.length - 1) {
+          p.style.pageBreakAfter = 'auto';
+          p.style.breakAfter = 'auto';
+        } else {
+          p.style.pageBreakAfter = 'always';
+          p.style.breakAfter = 'page';
+        }
+      });
       window.print();
     });
 
